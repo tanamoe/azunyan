@@ -78,7 +78,7 @@ export class Instagram {
   ): Promise<ExtractorResponse> {
     try {
       const $ = await ofetch(id, {
-        baseURL: "https://ddinstagram.com/p",
+        baseURL: "https://www.youeatpoo.com/p",
         headers: {
           "User-Agent": "discord",
         },
@@ -114,7 +114,7 @@ export class Instagram {
     while (i < 10) {
       try {
         const data = await ofetch.raw(joinURL(id, i.toString()), {
-          baseURL: "https://ddinstagram.com/videos",
+          baseURL: "https://www.youeatpoo.com/videos",
           headers: {
             "User-Agent": "discord",
           },

@@ -1,22 +1,24 @@
-import translate from "@iamtraction/google-translate";
 import {
   ActionRowBuilder,
-  AttachmentBuilder,
   type ButtonBuilder,
   type ButtonInteraction,
+  bold,
   type CacheType,
   type ChatInputCommandInteraction,
   type Collection,
   type CollectorFilter,
   type ComponentType,
-  EmbedBuilder,
+  ContainerBuilder,
   escapeMarkdown,
   hyperlink,
   type InteractionResponse,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
+  MessageFlags,
   SlashCommandBuilder,
-  spoiler,
+  TextDisplayBuilder,
 } from "discord.js";
-import { joinURL, parseFilename } from "ufo";
+import { joinURL } from "ufo";
 import { RemoveButton } from "../../components/removeButton.js";
 import { SourceButton } from "../../components/sourceButton.js";
 import { type ExtractorPost, Instagram } from "../../lib/instagram.js";
@@ -135,23 +137,18 @@ export const instagramCommand = new SlashCommand(
         return null;
       }
 
-      const { embeds, attachments, videos } = await buildPost(data, options);
+      const { container } = await buildPost(data, options);
 
       meta.setComponents(SourceButton(data.url, interaction.locale));
+      container.setSpoiler(options.spoiler);
+      container.addActionRowComponents(meta);
+
       actions.addComponents(RemoveButton(interaction.locale));
 
       await interaction.editReply({
-        files: attachments,
-        embeds: embeds,
-        content: !options.post ? videos.join("\n") : undefined,
-        components: [meta, actions],
+        components: [container, actions],
+        flags: MessageFlags.IsComponentsV2,
       });
-
-      if (options.post && videos.length > 0) {
-        await interaction.followUp({
-          content: videos.join(" "),
-        });
-      }
     } catch (e) {
       await onError(e, interaction);
     }
@@ -188,88 +185,58 @@ async function buildPost(
   data: ExtractorPost,
   options: InstagramCommandOptions,
 ) {
-  const embeds: EmbedBuilder[] = [];
-  const attachments: AttachmentBuilder[] = [];
-  const videos: string[] = [];
+  const container = new ContainerBuilder();
 
-  // build embed post
   if (options.post) {
-    const embed = new EmbedBuilder();
-    await embedPost(embed, data);
-
-    if (options.translate) {
-      await translateEmbed(embed, options.translate);
-    }
-
-    embeds.push(embed);
+    const text = embedPost(data);
+    container.addTextDisplayComponents(text);
   }
 
+  // build media
   if (options.media) {
-    const _media = data.media;
+    const gallery = embedMedia(data);
 
-    // build media
-    if (_media) {
-      for (const media of _media) {
-        // embed only video < 10mb
-        console.log(media);
-        if (media.size >= 10_000_000) {
-          videos.push(
-            options.spoiler
-              ? spoiler(hyperlink("Media", media.url))
-              : hyperlink("Media", media.url),
-          );
-        } else {
-          attachments.push(
-            new AttachmentBuilder(media.url, {
-              name: `${parseFilename(media.url, { strict: true })}`,
-            }).setSpoiler(options.spoiler),
-          );
-        }
-      }
+    if (gallery) {
+      container.addMediaGalleryComponents(gallery);
     }
   }
 
-  return { embeds, attachments, videos };
+  return { container };
 }
 
-async function embedPost(embed: EmbedBuilder, data: ExtractorPost) {
-  embed.setAuthor({
-    name: data.author,
-    url: joinURL("https://instagram.com/", data.author),
-  });
-  embed.setColor("#CE0071");
-  embed.setURL(data.url);
-  embed.setFooter({
-    text: "Instagram",
-    iconURL: "https://static.cdninstagram.com/rsrc.php/v3/yG/r/De-Dwpd5CHc.png",
-  });
-  if (data.description !== "") {
-    embed.setDescription(escapeMarkdown(data.description));
-  }
+function embedPost(data: ExtractorPost) {
+  const textDisplay = embedAuthor(data);
+
+  textDisplay.setContent(`${textDisplay.data.content}
+
+${escapeMarkdown(data.description)}
+`);
+
+  return textDisplay;
 }
 
-async function translateEmbed(embed: EmbedBuilder, translateLanguage: string) {
-  if (!embed.data.description || embed.data.description === "") {
-    return;
+function embedAuthor(data: ExtractorPost) {
+  const textDisplay = new TextDisplayBuilder();
+
+  textDisplay.setContent(
+    `${hyperlink(bold(data.author), joinURL("https://instagram.com/", data.author))}`,
+  );
+
+  return textDisplay;
+}
+
+function embedMedia(data: ExtractorPost) {
+  const gallery = new MediaGalleryBuilder();
+
+  const medias = data.media?.map((media) =>
+    new MediaGalleryItemBuilder().setURL(media.url),
+  );
+
+  if (medias) {
+    gallery.addItems(medias);
   }
-  const {
-    text: translated,
-    from: {
-      language: { iso },
-    },
-  } = await translate(embed.data.description, { to: translateLanguage });
 
-  const languageName = new Intl.DisplayNames([translateLanguage], {
-    type: "language",
-  }).of(iso);
-
-  const translateInfo =
-    translateLanguage === "en"
-      ? `(Translated from ${languageName} by Google)\n\n`
-      : translateLanguage === "vi"
-        ? `(Dịch từ ${languageName} bởi Google)\n\n`
-        : "";
-  embed.setDescription(translateInfo + translated);
+  return gallery.items.length > 0 ? gallery : undefined;
 }
 
 async function collectRequest(
